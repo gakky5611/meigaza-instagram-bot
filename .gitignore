@@ -1,0 +1,4 @@
+drafts/
+.venv/
+__pycache__/
+.env
