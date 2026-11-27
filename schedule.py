@@ -30,8 +30,8 @@ def main():
     caption = (args.draft / "caption.txt").read_text(encoding="utf-8-sig")
     due = datetime.fromisoformat(args.at)
     due = due.replace(tzinfo=JST) if due.tzinfo is None else due.astimezone(JST)
-    first = min(datetime.fromisoformat(item) for item in meta["screenings"])
-    if not datetime.now(JST) < due < first:
+    first = min((datetime.fromisoformat(item) for item in meta["screenings"]), default=None)
+    if due <= datetime.now(JST) or (first is not None and due >= first):
         parser.error("公開日時は現在より後、素材に記載された上映開始時刻より前にしてください")
     is_reel = args.format == "reel"
     kind, file = ("video", "reel.mp4") if is_reel else ("image", "card.jpg")

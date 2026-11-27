@@ -1,13 +1,24 @@
 {
   "あるじ": {
-    "intro": "家事と育児を担う妻イダが実家へ。妻のいない家で、夫ヴィクトルは何に気づくのか。ドライヤーが家庭の力関係をユーモアを交えて描く、1925年のデンマーク映画。",
-    "reel": "妻が家を出たあと、夫は何に気づくのか。\nドライヤーが描く家庭の力関係。",
-    "source": "https://www.zaziefilms.com/dreyer2023/"
+    "intro": "家事と育児を担うイダが実家へ。妻のいない家に戻ったヴィクトルは、いつも通りの暮らしを続けられるのか。カール・テオドア・ドライヤーが1925年に撮ったデンマークの家庭劇。",
+    "reel": "彼女がいなくなって、\n家を回していたのが\n誰だったかが見えてくる。",
+    "source": "https://www.zaziefilms.com/dreyer2023/",
+    "hook": "椅子が空いたとき、家事が見えてくる。",
+    "analysis": "ヴィクトルは家の「あるじ」を自任するが、その立場は、イダが先回りして整える日々の段取りに支えられている。彼女が家を離れると、夫の権威と、家を実際に動かす力のずれが見えてくる。注目したいのは、何気ない小さな用事が誰に任され、それが滞った途端に誰の問題になるか。家庭の力関係を、台詞の主張より日々の手間から読むと、笑いの苦さが残る。",
+    "question": "家を動かすのは\n誰の仕事か。",
+    "credit": "カール・テオドア・ドライヤー｜1925年",
+    "artwork": "media/aruji.png",
+    "audio": "media/empty-chair.m4a",
+    "image_prompt": "Vertical 9:16 cinematic editorial photo. Sparse 1920s Danish apartment kitchen, an empty bentwood chair at the table, plain apron on a peg, enamel basin and worn cloth, cold window light across the table. The absence of the person who maintained the home is the subject. Fine grain, near-monochrome blue-gray, sliver of amber daylight, dark space for text, no people, no writing or logos. Original concept image with no recreation of a film still or actor likeness."
   },
   "シンプル・アクシデント／偶然": {
     "intro": "車の故障をきっかけに、かつて自分を苦しめた男かもしれない人物に出会う。人違いかもしれないという疑いが、復讐をためらわせるイラン映画。",
     "reel": "かつての加害者と偶然の再会。\nだが、本当にその男なのか。",
-    "source": "https://wasedashochiku.co.jp/archives/schedule/5155#film1"
+    "source": "https://wasedashochiku.co.jp/archives/schedule/5155#film1",
+    "hook": "正義を求めるとき、確信はどこから来るのか。",
+    "analysis": "かつての加害者を裁きたい気持ちは、顔の見えない過去への確信とぶつかる。印象的な問いは「復讐してよいか」だけではない。「誰だと判断する権利を、誰が持つのか」という問いが、怒りを共有する側にも返ってくる。登場人物の確信と、観客がその時点で知っていることの差に注目したい。",
+    "question": "確信と証拠は、\nどこで分かれるのか。",
+    "image_prompt": "9:16 original editorial photograph for a film essay on doubt and memory, no film still. An empty roadside repair bay at dusk in a fictional Iranian industrial street, long ambiguous shadow intersecting a warm headlight beam, restrained ochre and blue-gray palette, no humans, no writing, no identifiable actor or film imagery."
   }
 }
 

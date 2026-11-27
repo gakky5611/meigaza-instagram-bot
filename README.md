@@ -12,7 +12,7 @@ python -m venv .venv
 .\.venv\Scripts\python bot.py --notes notes.json
 ```
 
-出力は drafts に保存されます。caption.txt が本文、card.jpg が4:5の投稿画像、reel.mp4 が15秒・9:16の無音リールです。screening.json に劇場公式サイトと取得した上映日時を記録します。作品紹介や実際の鑑賞メモがある場合は、notes.json に作品名をキーとして intro や review を記入してください。reel に短い一文を入れると作品紹介の画面に表示されます。source には紹介文の出典URLを記入できます。メモなしの場合は確認できた作品情報から紹介を作ります。映画の場面写真や本編映像は使わず、文字と図形で描画します。
+出力は drafts に保存されます。caption.txt が本文、card.jpg が4:5の投稿画像、reel.mp4 が15秒・9:16のリールです。screening.json に劇場公式サイトと取得した上映日時を記録します。作品紹介や実際の鑑賞メモがある場合は、notes.json に作品名をキーとして intro や review を記入してください。reel に短い一文を入れると作品紹介の画面に表示されます。source には紹介文の出典URLを記入できます。メモなしの場合は確認できた作品情報から紹介を作ります。画像を設定した作品はテーマに沿ったイメージ画像と文字で描画します。
 
 ## GitHubで週1回、自動生成する
 
@@ -40,3 +40,55 @@ python schedule.py drafts --format reel --at 2026-11-27T19:00
 
 表示内容を確認してから、同じコマンドに --confirm を付けるとCloudinaryへのアップロードとBufferへの予約を実行します。静止画には --format post を使います。Cloudinary上の素材は公開完了まで保持し、その後は管理画面から削除できます。通信エラー時は送信済みの可能性があるため、Bufferの予約一覧を確認してから、必要に応じてフォルダー内の reel-buffer.json または post-buffer.json を削除して再試行してください。
 
+
+## 好きなタイミングで作品を指定する
+
+GitHub Actions の「Weekly Instagram draft」→「Run workflow」で作品名、生成する素材、上映情報を省くか、音楽を付けずに出力するかを選べます。PCからも実行できます。次は上映日時を載せず、『あるじ』の投稿文・画像・BGM付きリールを生成する例です。
+
+```powershell
+.\.venv\Scripts\python bot.py --notes notes.json --title あるじ --feature --out drafts/aruji
+```
+
+投稿文、画像、リールだけを作る場合は `--format caption`、`--format card`、`--format reel` を指定します。今後の上映情報を入れる場合は `--feature` を外します。別の投稿と混ざらないように、生成ごとに `--out` で別のフォルダーを指定できます。notes.json の analysis は投稿文、hook・reel・question はリールに入ります。画像は artwork または `--artwork` で選べます。『あるじ』には生成したイメージ画像とオリジナルBGMを同梱しています。
+
+## 未登録の作品で考察とテーマ画像を生成する
+
+文章は [Gemini 3.1 Flash-Lite の無料枠](https://ai.google.dev/gemini-api/docs/pricing)を使えます。画像は [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/) の Workers Free で FLUX.1 [schnell] を使います。各サービスで無料プランを選び、PCで環境変数を設定するか、GitHub Actionsの設定に登録します。GitHubでは GEMINI_API_KEY と CLOUDFLARE_API_TOKEN を Secrets、CLOUDFLARE_ACCOUNT_ID を Variables にします。Cloudflareのトークンには対象アカウントの Workers AI を実行できる権限を設定します。
+
+新しい作品を上映日時なしで作るときは、作品名・公式あらすじなどの確認資料とともに `--ai --generate-art --feature` を指定します。実際の公開前に作品情報と考察をご確認ください。
+
+```powershell
+.\.venv\Scripts\python bot.py --title "作品名" --feature --facts "公式あらすじなどの要点" --ai --generate-art --silent --out drafts/new-film
+```
+
+## Instagramのライブラリからリール用楽曲を選ぶ
+
+1. InstagramのクリエイターまたはビジネスアカウントをFacebookページにリンクし、BufferをFacebook経由で接続します。すでにInstagramログイン経由で接続済みなら、Bufferの画面から連携を更新できます。
+2. 生成時に `--silent` を選び、無音の reel.mp4 をBufferの投稿作成画面にアップロードします。
+3. 投稿タイプを Reel にし、Add Music でアカウントに表示される曲を選んで Automatic で予約します。曲の使用区間を指定したい場合は Instagram アプリ側で編集します。
+
+この手順の楽曲選択はBufferの画面で行います。予約コマンドで使う場合は、`--audio` で自作・使用許諾済みの音源を付けた動画を生成するか、同梱BGMを利用します。アカウントに曲が表示されない場合は、Instagramアプリで楽曲を追加して仕上げる方法もあります。
+
+公式手順は [Bufferの音楽設定](https://support.buffer.com/en-us/articles/adding-music-stickers-and-other-effects-to-instagram-and-tiktok-posts-G5QrWfQL4k) と [Facebook経由の接続](https://support.buffer.com/articles/connecting-your-instagram-account-to-buffer-n9Ad6veXsu) を参照してください。
+
+
+## Windowsで画面から生成する
+
+Python環境を作成済みなら、フォルダー内の launch-studio.cmd をダブルクリックします。作品名と出力形式を選び、「生成する」を押すと、完了後に保存先を開けます。初期表示は『あるじ』の作品特集です。生成結果は drafts の下の個別フォルダーに保存されます。
+
+掲載期間中の時刻を入れる場合は「上映案内」を選び、作品名を空欄にすると候補を自動選択します。テーマ画像とBGMは、収録済みの作品では自動で入り、ファイルからも選べます。「無音で出力」を選ぶと、Instagram側で曲を付けるためのリールになります。外部AIのチェック項目を使う場合は、前の節の環境変数を設定したPowerShellから `.\.venv\Scripts\python studio.py` を実行します。
+
+
+## GeminiとCloudflareを1回だけ実際に試す
+
+1. Google AI StudioのAPI KeysでGemini APIキーを作ります。Chatで利用しているGeminiアカウントとは別にAPIキーが必要です。無料枠で試す場合は無料のAPIプロジェクトを選びます。
+2. Cloudflare Workers Freeを選び、Workers AIの Use REST API から Create a Workers AI API Token を実行します。同じ画面の Account ID を控えます。
+3. このフォルダーでPowerShellを開き、次のコマンドを実行します。キーやトークンは画面に表示されず、この実行のプロセス内だけで使われます。
+
+```powershell
+.\.venv\Scripts\python.exe .\test-live-ai.py
+```
+
+『あるじ』の考察をGeminiで生成し、考察に対応したテーマ画像をCloudflareで作り、投稿文・画像・無音リールを drafts 内に作ります。Instagramの投稿・予約操作はありません。
+
+Facebookページを使わない場合は、Bufferのプロアカウント接続をInstagramログインで設定し、無音リールを Notify Me で準備します。通知からInstagramアプリを開き、楽曲を選んで投稿します。Buffer内の Add Music はFacebookページ経由の接続が必要です。

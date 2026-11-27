@@ -8,8 +8,10 @@ import re
 import subprocess
 
 from bs4 import BeautifulSoup, Tag
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 from imageio_ffmpeg import get_ffmpeg_exe
+
+import editorial_ai
 
 JST = timezone(timedelta(hours=9))
 WASEDA = "https://wasedashochiku.co.jp/"
@@ -127,10 +129,17 @@ def lines(draw, string, font, limit):
     return result + [line]
 
 
-def card(path, height, label, title, subtitle, footer, accent):
+def card(path, height, label, title, subtitle, footer, accent, artwork=None):
     if FONT is None:
         raise RuntimeError("日本語フォント Noto Sans CJK または BIZ UDゴシックが必要です")
     img = Image.new("RGB", (1080, height), "#161820")
+    if artwork:
+        with Image.open(artwork) as original:
+            img = ImageOps.fit(ImageOps.exif_transpose(original).convert("RGB"), img.size)
+        shade = Image.new("L", (1, height))
+        shade.putdata([max(38, 185 - abs(y - int(height * 0.29)) // 4, 190 - (height - y) // 3)
+                       for y in range(height)])
+        img = Image.composite(Image.new("RGB", img.size, "#080e18"), img, shade.resize(img.size))
     draw = ImageDraw.Draw(img)
     draw.rounded_rectangle((65, 65, 1015, height - 65), radius=26, outline="#55545b", width=2)
     for y in range(112, height - 100, 58):
@@ -164,55 +173,106 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("drafts"))
     parser.add_argument("--notes", type=Path, help="作品名をキーにした紹介・鑑賞メモのJSON")
     parser.add_argument("--theater", choices=("早稲田松竹", "新文芸坐"))
+    parser.add_argument("--title", help="作品名を完全一致で指定")
+    parser.add_argument("--feature", action="store_true", help="上映日時を掲載しない作品特集")
+    parser.add_argument("--format", choices=("all", "caption", "card", "reel"), default="all")
+    images = parser.add_mutually_exclusive_group()
+    images.add_argument("--artwork", type=Path, help="背景画像（JPGまたはPNG）")
+    images.add_argument("--generate-art", action="store_true", help="Cloudflare Workers AIで背景を生成")
+    parser.add_argument("--ai", action="store_true", help="Geminiで考察とイメージ案を下書き")
+    parser.add_argument("--facts", help="作品の公式あらすじや確認済みの事実（--ai用）")
+    music = parser.add_mutually_exclusive_group()
+    music.add_argument("--audio", type=Path, help="動画に入れる利用可能な音源")
+    music.add_argument("--silent", action="store_true", help="Instagramの楽曲追加用に無音で出力")
     args = parser.parse_args()
     now = datetime.now(JST)
-    rows = []
-    for name, url, extract in (("早稲田松竹", WASEDA, waseda), ("新文芸坐", SHIN, shin)):
-        if args.theater and name != args.theater:
-            continue
-        rows.extend(extract(fetch(url), now.date()))
-    (theater, title, details, source), screenings = pick(rows, now)
-    nearest = min(screenings)
-    slot = f"{nearest.month}/{nearest.day}  {nearest:%H:%M}"
     notes = json.loads(args.notes.read_text(encoding="utf-8-sig")) if args.notes else {}
+    if args.feature:
+        if not args.title or (args.title not in notes and not (args.ai and args.facts)):
+            parser.error("--feature には登録済みの作品名、または --title と --ai --facts が必要です")
+        theater, title, details, source = "", args.title, "", ""
+        screenings = set()
+    else:
+        rows = []
+        for name, url, extract in (("早稲田松竹", WASEDA, waseda), ("新文芸坐", SHIN, shin)):
+            if args.theater and name != args.theater:
+                continue
+            rows.extend(extract(fetch(url), now.date()))
+        if args.title:
+            rows = [row for row in rows if row[1] == args.title]
+        (theater, title, details, source), screenings = pick(rows, now)
     note = notes.get(title, {})
+    if args.ai:
+        facts = "\n".join(filter(None, (details, note.get("intro"), args.facts)))
+        if not facts:
+            parser.error("--ai を使うには --facts で作品の確認資料を指定してください")
+        note = {**note, **editorial_ai.draft(title, facts)}
+    args.out.mkdir(parents=True, exist_ok=True)
+    nearest = min(screenings, default=None)
+    slot = f"{nearest.month}/{nearest.day}  {nearest:%H:%M}" if nearest else ""
     intro = note.get("intro") or f"{theater}でスクリーン上映。"
     review = note.get("review")
+    analysis = note.get("analysis")
+    artwork = args.artwork or (args.notes.parent / note["artwork"] if note.get("artwork") else None)
+    if args.generate_art and args.format != "caption":
+        if not note.get("image_prompt"):
+            parser.error("--generate-art には notes の image_prompt または --ai が必要です")
+        artwork = editorial_ai.generate_art(note["image_prompt"], args.out / "theme-art.jpg")
+    audio = None if args.silent else (args.audio or (args.notes.parent / note["audio"] if note.get("audio") else None))
+    footer = "上映の詳細は劇場公式サイトへ" if screenings else note.get("credit", "作品特集")
     caption = [
-        f"今週の名画座｜『{title}』", intro, details,
-        f"上映例　{slot}（日本時間）\n劇場　{theater}",
-        f"上映の詳細は劇場公式サイトへ\n{source}", "#東京映画 #名画座",
+        f"東京の名画座｜『{title}』", intro,
+        f"見どころ・考察\n{analysis}" if analysis else "", details,
+        f"上映例　{slot}（日本時間）\n劇場　{theater}" if screenings else "",
+        f"上映の詳細は劇場公式サイトへ\n{source}" if screenings else "",
+        "画像は作品テーマをもとにしたイメージです。" if artwork else "",
+        "#東京映画 #名画座",
     ]
     if note.get("source") and note["source"] != source:
         caption.insert(-1, f'作品紹介の出典\n{note["source"]}')
+    if args.ai:
+        caption.insert(-1, "考察はAI下書きです。公開前にご確認ください。")
     if review:
         caption.insert(3, f"鑑賞メモ\n{review}")
-    args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "caption.txt").write_text("\n\n".join(filter(None, caption)) + "\n", encoding="utf-8")
+    if note.get("image_prompt"):
+        (args.out / "image-prompt.txt").write_text(note["image_prompt"] + "\n", encoding="utf-8")
+    if args.format in ("all", "caption"):
+        (args.out / "caption.txt").write_text("\n\n".join(filter(None, caption)) + "\n", encoding="utf-8")
     meta = {"title": title, "theater": theater, "source": source,
             "generated_at": now.isoformat(), "screenings": [dt.isoformat() for dt in sorted(screenings)]}
     (args.out / "screening.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-    card(args.out / "card.jpg", 1350, "今週の一本", title, f"{theater}\n{slot}", "上映の詳細は劇場公式サイトへ", "#e8ad65")
+    if args.format in ("all", "card"):
+        caption_line = f"{theater}\n{slot}" if screenings else note.get("hook", "")
+        card(args.out / "card.jpg", 1350, "今週の一本" if screenings else "作品特集",
+             title, caption_line, footer, "#e8ad65", artwork)
+    if args.format not in ("all", "reel"):
+        return
+
     frames = (
-        ("今週の一本", title, theater, "#e8ad65"),
-        ("作品紹介", note.get("reel") or note.get("intro") or details or title, "", "#8ac7c2"),
-        ("上映案内", theater, slot, "#e8ad65"),
+        ("今週の一本" if screenings else "作品特集", title, note.get("hook") or theater, "#e8ad65"),
+        ("見どころ" if analysis else "作品紹介",
+         note.get("reel") or note.get("intro") or details or title, "", "#8ac7c2"),
+        ("上映案内" if screenings else "観るときの視点",
+         theater if screenings else note.get("question", title), slot, "#e8ad65"),
     )
     for index, (label, headline, subtitle, accent) in enumerate(frames):
-        card(args.out / f"frame-{index}.jpg", 1920, label, headline, subtitle, "上映の詳細は劇場公式サイトへ", accent)
+        card(args.out / f"frame-{index}.jpg", 1920, label, headline, subtitle, footer, accent, artwork)
     command = [get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y"]
     for index in range(len(frames)):
         command += ["-loop", "1", "-framerate", "24", "-t", "5", "-i", str(args.out / f"frame-{index}.jpg")]
+    if audio:
+        command += ["-i", str(audio)]
     command += [
         "-filter_complex", "[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]", "-map", "[v]",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-threads", "4", "-movflags", "+faststart",
-        str(args.out / "reel.mp4"),
     ]
+    if audio:
+        command += ["-map", "3:a:0", "-af", "apad,afade=t=out:st=13:d=2",
+                    "-c:a", "aac", "-ar", "48000", "-b:a", "160k"]
+    command += ["-t", "15", str(args.out / "reel.mp4")]
     subprocess.run(command, check=True)
-    print(f"{theater}: {title} / {slot}")
+    print(f"{theater or '作品特集'}: {title} / {slot}")
 
 
 if __name__ == "__main__":
     main()
-
-
