@@ -106,7 +106,7 @@ def shin(soup, today):
                         yield "新文芸坐", title, day, hour, details.get(title, ""), SHIN
 
 
-def pick(rows, now):
+def pick(rows, now, known_titles=()):
     films = defaultdict(set)
     for theater, title, day, hour, details, source in rows:
         screening = datetime.combine(day, time.fromisoformat(hour), JST)
@@ -114,7 +114,25 @@ def pick(rows, now):
             films[theater, title, details, source].add(screening)
     if not films:
         raise ValueError("今後8日間に確認できる上映がありません")
-    return min(films.items(), key=lambda entry: (min(entry[1]), entry[0]))
+    return min(films.items(), key=lambda entry: (entry[0][1] in known_titles, min(entry[1]), entry[0]))
+
+
+def read_candidate(path):
+    if path.is_dir():
+        candidate = path / "candidate.json"
+        path = candidate if candidate.is_file() else path / "screening.json"
+    record = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(record.get("title"), str) or not record["title"].strip():
+        raise ValueError("引き継ぎファイルに作品名がありません")
+    # Earlier releases put verified film metadata in the generated caption only.
+    if "details" not in record:
+        caption = path.with_name("caption.txt")
+        if caption.is_file():
+            paragraphs = caption.read_text(encoding="utf-8-sig").split("\n\n")
+            record["details"] = next((part.strip() for part in paragraphs
+                                      if re.match(r"^[（(]\d{4}.*分", part.strip())
+                                      or re.match(r"^.{1,80}監督作品／\d{4}年", part.strip())), "")
+    return record
 
 
 def lines(draw, string, font, limit):
@@ -173,7 +191,10 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("drafts"))
     parser.add_argument("--notes", type=Path, help="作品名をキーにした紹介・鑑賞メモのJSON")
     parser.add_argument("--theater", choices=("早稲田松竹", "新文芸坐"))
-    parser.add_argument("--title", help="作品名を完全一致で指定")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--title", help="作品名を完全一致で指定")
+    selection.add_argument("--from-draft", type=Path, help="候補JSON、または既存の下書きフォルダー")
+    parser.add_argument("--discover-only", action="store_true", help="候補JSONを保存し、生成APIを呼ばずに終了")
     parser.add_argument("--feature", action="store_true", help="上映日時を掲載しない作品特集")
     parser.add_argument("--format", choices=("all", "caption", "card", "reel"), default="all")
     images = parser.add_mutually_exclusive_group()
@@ -187,7 +208,17 @@ def main():
     args = parser.parse_args()
     now = datetime.now(JST)
     notes = json.loads(args.notes.read_text(encoding="utf-8-sig")) if args.notes else {}
-    if args.feature:
+    if args.from_draft:
+        record = read_candidate(args.from_draft)
+        title = record["title"]
+        details = record.get("details", "")
+        source = record.get("source", "")
+        theater = "" if args.feature else record.get("theater", "")
+        now_future = {datetime.fromisoformat(value).astimezone(JST) for value in record.get("screenings", [])}
+        screenings = set() if args.feature else {slot for slot in now_future if slot > now}
+        if now_future and not screenings and not args.feature:
+            parser.error("引き継いだ上映日時は終了しています。作品特集にする場合は --feature を追加してください")
+    elif args.feature:
         if not args.title or (args.title not in notes and not (args.ai and args.facts)):
             parser.error("--feature には登録済みの作品名、または --title と --ai --facts が必要です")
         theater, title, details, source = "", args.title, "", ""
@@ -200,16 +231,26 @@ def main():
             rows.extend(extract(fetch(url), now.date()))
         if args.title:
             rows = [row for row in rows if row[1] == args.title]
-        if args.ai and not args.facts:
+        if (args.ai or args.discover_only) and not args.facts:
             rows = [row for row in rows if row[4] or notes.get(row[1], {}).get("intro")]
-        (theater, title, details, source), screenings = pick(rows, now)
+        known_titles = notes if not args.title else ()
+        (theater, title, details, source), screenings = pick(rows, now, known_titles)
+    args.out.mkdir(parents=True, exist_ok=True)
+    inherited_facts = record.get("facts", "") if args.from_draft else ""
+    extra_facts = "\n".join(dict.fromkeys(filter(None, (inherited_facts, args.facts))))
+    candidate = {"title": title, "theater": theater, "details": details, "facts": extra_facts,
+                 "source": source, "generated_at": now.isoformat(),
+                 "screenings": [dt.isoformat() for dt in sorted(screenings)]}
+    (args.out / "candidate.json").write_text(json.dumps(candidate, ensure_ascii=False, indent=2), encoding="utf-8")
+    if args.discover_only:
+        print(f"{title} / {args.out / 'candidate.json'}")
+        return
     note = notes.get(title, {})
     if args.ai:
-        facts = "\n".join(filter(None, (details, note.get("intro"), args.facts)))
+        facts = "\n".join(filter(None, (details, note.get("intro"), extra_facts)))
         if not facts:
             parser.error("--ai を使うには --facts で作品の確認資料を指定してください")
         note = {**note, **editorial_ai.draft(title, facts)}
-    args.out.mkdir(parents=True, exist_ok=True)
     nearest = min(screenings, default=None)
     slot = f"{nearest.month}/{nearest.day}  {nearest:%H:%M}" if nearest else ""
     intro = note.get("intro") or f"{theater}でスクリーン上映。"
@@ -230,6 +271,8 @@ def main():
         "画像は作品テーマをもとにしたイメージです。" if artwork else "",
         "#東京映画 #名画座",
     ]
+    if source and not screenings:
+        caption.insert(-1, f"作品情報の出典\n{source}")
     if note.get("source") and note["source"] != source:
         caption.insert(-1, f'作品紹介の出典\n{note["source"]}')
     if args.ai:
@@ -240,9 +283,7 @@ def main():
         (args.out / "image-prompt.txt").write_text(note["image_prompt"] + "\n", encoding="utf-8")
     if args.format in ("all", "caption"):
         (args.out / "caption.txt").write_text("\n\n".join(filter(None, caption)) + "\n", encoding="utf-8")
-    meta = {"title": title, "theater": theater, "source": source,
-            "generated_at": now.isoformat(), "screenings": [dt.isoformat() for dt in sorted(screenings)]}
-    (args.out / "screening.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    (args.out / "screening.json").write_text(json.dumps(candidate, ensure_ascii=False, indent=2), encoding="utf-8")
     if args.format in ("all", "card"):
         caption_line = f"{theater}\n{slot}" if screenings else note.get("hook", "")
         card(args.out / "card.jpg", 1350, "今週の一本" if screenings else "作品特集",

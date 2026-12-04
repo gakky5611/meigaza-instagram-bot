@@ -73,6 +73,7 @@ jobs:
         with:
           name: instagram-draft
           path: |
+            drafts/candidate.json
             drafts/caption.txt
             drafts/screening.json
             drafts/card.jpg

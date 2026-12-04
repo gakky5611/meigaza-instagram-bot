@@ -107,3 +107,16 @@ PCで生成済みの素材を送る場合も、同じ設定名を環境変数と
 ```powershell
 .\.venv\Scripts\python.exe .\schedule.py .\drafts\対象フォルダー --format reel --draft-only --confirm
 ```
+
+## 作品を自動で探し、生成に引き継ぐ
+
+test-live-ai.py を引数なしで実行すると、2館の上映予定から未登録作品を優先して選び、取得した作品情報をそのままGeminiとCloudflareに渡します。実行前の作品名やあらすじの入力は不要です。公式上映表で確認できる情報が製作年や監督などに限られる場合、その範囲で生成します。
+
+候補だけ先に選び、内容を確認してから生成する場合は、次の2コマンドを使います。1つ目にAIの認証情報は不要です。
+
+```powershell
+.\.venv\Scripts\python.exe .\test-live-ai.py --discover-only --out .\drafts\next
+.\.venv\Scripts\python.exe .\test-live-ai.py --from-draft .\drafts\next
+```
+
+candidate.json には作品名、劇場、作品情報、出典、確認できた上映日時が入ります。--from-draft は候補JSONそのものも受け取れます。従来の下書きフォルダーは screening.json と caption.txt から引き継げます。上映終了後に紹介するなら --feature を追加し、上映日時を載せない作品特集にします。
