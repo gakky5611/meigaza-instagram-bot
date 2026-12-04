@@ -25,6 +25,10 @@ on:
         description: Cloudflareでテーマ画像を生成する
         type: boolean
         default: false
+      buffer_draft:
+        description: リールと本文をBufferの下書きに送る（出力はすべて）
+        type: boolean
+        default: false
       silent:
         description: Instagramで楽曲を追加するため無音にする
         type: boolean
@@ -49,13 +53,13 @@ jobs:
           DRAFT_TITLE: ${{ inputs.title }}
           DRAFT_FORMAT: ${{ inputs.format || 'all' }}
           DRAFT_FEATURE: ${{ inputs.feature }}
-          DRAFT_AI: ${{ inputs.ai }}
+          DRAFT_AI: ${{ inputs.ai || (github.event_name == 'schedule' && vars.USE_GEMINI == 'true') }}
           DRAFT_FACTS: ${{ inputs.facts }}
-          DRAFT_GENERATE_ART: ${{ inputs.generate_art }}
+          DRAFT_GENERATE_ART: ${{ inputs.generate_art || (github.event_name == 'schedule' && vars.USE_CLOUDFLARE_ART == 'true') }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          DRAFT_SILENT: ${{ inputs.silent }}
+          DRAFT_SILENT: ${{ inputs.silent || inputs.buffer_draft || (github.event_name == 'schedule' && vars.BUFFER_DRAFT == 'true') }}
         run: |
           args=(--notes notes.json --format "$DRAFT_FORMAT")
           if [[ -n "$DRAFT_TITLE" ]]; then args+=(--title "$DRAFT_TITLE"); fi
@@ -76,3 +80,16 @@ jobs:
             drafts/image-prompt.txt
             drafts/theme-art.jpg
           retention-days: 7
+      - name: Save an Instagram draft in Buffer
+        if: ${{ inputs.buffer_draft || (github.event_name == 'schedule' && vars.BUFFER_DRAFT == 'true') }}
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_CHANNEL_ID: ${{ vars.BUFFER_CHANNEL_ID }}
+          CLOUDINARY_CLOUD_NAME: ${{ vars.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+        run: |
+          test -f drafts/reel.mp4 && test -f drafts/caption.txt || {
+            echo "Bufferへの転送には出力形式 all が必要です"; exit 1;
+          }
+          python schedule.py drafts --format reel --draft-only --confirm

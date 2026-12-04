@@ -74,7 +74,7 @@ GitHub Actions の「Weekly Instagram draft」→「Run workflow」で作品名�
 
 ## Windowsで画面から生成する
 
-Python環境を作成済みなら、フォルダー内の launch-studio.cmd をダブルクリックします。作品名と出力形式を選び、「生成する」を押すと、完了後に保存先を開けます。初期表示は『あるじ』の作品特集です。生成結果は drafts の下の個別フォルダーに保存されます。
+Python環境を作成済みなら、フォルダー内の launch-studio.cmd をダブルクリックします。作品名と出力形式を選び、「生成する」を押すと、完了後に保存先を開けます。初期表示は「上映案内」で、作品名が空欄なら公式上映予定から選びます。生成結果は drafts の下の個別フォルダーに保存されます。
 
 掲載期間中の時刻を入れる場合は「上映案内」を選び、作品名を空欄にすると候補を自動選択します。テーマ画像とBGMは、収録済みの作品では自動で入り、ファイルからも選べます。「無音で出力」を選ぶと、Instagram側で曲を付けるためのリールになります。外部AIのチェック項目を使う場合は、前の節の環境変数を設定したPowerShellから `.\.venv\Scripts\python studio.py` を実行します。
 
@@ -89,6 +89,21 @@ Python環境を作成済みなら、フォルダー内の launch-studio.cmd を�
 .\.venv\Scripts\python.exe .\test-live-ai.py
 ```
 
-『あるじ』の考察をGeminiで生成し、考察に対応したテーマ画像をCloudflareで作り、投稿文・画像・無音リールを drafts 内に作ります。Instagramの投稿・予約操作はありません。
+作品名を省略すると公式上映予定から1本を選びます。作品を指定する場合は --title "作品名" を付けます。上映日時を載せない場合は --feature --facts "公式あらすじの要点" を加えます。--format caption はGeminiだけで投稿文を生成します。既定ではGeminiとCloudflareを使い、投稿文・画像・無音リールを drafts 内に作ります。Instagramの投稿・予約操作はありません。
 
 Facebookページを使わない場合は、Bufferのプロアカウント接続をInstagramログインで設定し、無音リールを Notify Me で準備します。通知からInstagramアプリを開き、楽曲を選んで投稿します。Buffer内の Add Music はFacebookページ経由の接続が必要です。
+
+
+## 定期実行でAIを使う・Bufferに下書きを送る
+
+GitHubの Settings → Secrets and variables → Actions で、必要な接続情報を設定します。定期実行には Variables の USE_GEMINI と USE_CLOUDFLARE_ART をそれぞれ true にします。画像生成だけを使う場合は、対象作品の notes.json に image_prompt が必要です。
+
+Bufferに無音リールと本文を送る場合は、InstagramをBufferに直接接続した上で、Variables に BUFFER_CHANNEL_ID と CLOUDINARY_CLOUD_NAME、Secrets に BUFFER_API_KEY、CLOUDINARY_API_KEY、CLOUDINARY_API_SECRET を設定します。定期実行では Variable の BUFFER_DRAFT を true、手動実行では buffer_draft にチェックを入れ、出力形式を all にします。生成した素材はGitHub ActionsのArtifactsにも残ります。
+
+初回は手動の Run workflow で確認できます。Bufferには通知投稿用の下書きとして保存されます。Bufferで内容を確認して Notify Me の日時を設定し、通知からInstagramアプリで楽曲を付けて投稿します。Cloudinaryの素材URLは公開完了まで保持してください。同じ実行を再試行する前に、Bufferに同じ下書きがすでに作成されていないか確認してください。
+
+PCで生成済みの素材を送る場合も、同じ設定名を環境変数として使います。
+
+```powershell
+.\.venv\Scripts\python.exe .\schedule.py .\drafts\対象フォルダー --format reel --draft-only --confirm
+```

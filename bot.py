@@ -200,6 +200,8 @@ def main():
             rows.extend(extract(fetch(url), now.date()))
         if args.title:
             rows = [row for row in rows if row[1] == args.title]
+        if args.ai and not args.facts:
+            rows = [row for row in rows if row[4] or notes.get(row[1], {}).get("intro")]
         (theater, title, details, source), screenings = pick(rows, now)
     note = notes.get(title, {})
     if args.ai:
